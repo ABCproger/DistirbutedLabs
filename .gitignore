@@ -1,0 +1,17 @@
+.DS_Store
+~$*
+.claude/
+.venv/
+node_modules/
+__pycache__/
+*.pyc
+target/
+reports/
+**/results*/
+*.log
+kafka lab/data/bess_payloads_100k.txt
+kafka lab/data/bess_samples.json
+lab5/jmx/jmx_prometheus_javaagent.jar
+*/ЛР *.pdf
+*/ЛР *.docx
+lab5/Опитування*.pdf

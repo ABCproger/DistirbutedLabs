@@ -1,0 +1,23 @@
+{
+  "type": "record",
+  "name": "BessTelemetry",
+  "namespace": "ua.energy.bess",
+  "fields": [
+    {"name": "device_id", "type": "string"},
+    {"name": "timestamp", "type": {"type": "long", "logicalType": "timestamp-millis"}},
+    {"name": "power_output", "type": "float"},
+    {"name": "efficiency", "type": "float"},
+    {"name": "temperature", "type": "float"},
+    {"name": "voltage", "type": "float"},
+    {"name": "current", "type": "float"},
+    {"name": "status", "type": {"type": "enum", "name": "Status",
+      "symbols": ["charging", "discharging", "idle", "maintenance"]}},
+    {"name": "location", "type": {"type": "record", "name": "Location", "fields": [
+      {"name": "lat", "type": "double"}, {"name": "lon", "type": "double"}]}},
+    {"name": "maintenance_hours", "type": "int"},
+    {"name": "soc", "type": "float"},
+    {"name": "grid_frequency", "type": "float"},
+    {"name": "mode", "type": {"type": "enum", "name": "Mode",
+      "symbols": ["frequency_regulation", "peak_shaving", "arbitrage", "backup"]}}
+  ]
+}

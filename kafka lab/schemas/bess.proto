@@ -1,0 +1,23 @@
+syntax = "proto3";
+package ua.energy.bess;
+
+enum Status { CHARGING = 0; DISCHARGING = 1; IDLE = 2; MAINTENANCE = 3; }
+enum Mode { FREQUENCY_REGULATION = 0; PEAK_SHAVING = 1; ARBITRAGE = 2; BACKUP = 3; }
+
+message Location { double lat = 1; double lon = 2; }
+
+message BessTelemetry {
+  string device_id = 1;
+  int64 timestamp = 2;
+  float power_output = 3;
+  float efficiency = 4;
+  float temperature = 5;
+  float voltage = 6;
+  float current = 7;
+  Status status = 8;
+  Location location = 9;
+  int32 maintenance_hours = 10;
+  float soc = 11;
+  float grid_frequency = 12;
+  Mode mode = 13;
+}

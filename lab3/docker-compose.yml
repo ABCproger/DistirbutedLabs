@@ -1,0 +1,56 @@
+name: bess-cassandra-opt
+
+x-cassandra: &cassandra
+  image: cassandra:4.1
+  command: >
+    bash -c "sed -i -E 's/^#? *materialized_views_enabled:.*/materialized_views_enabled: true/' /etc/cassandra/cassandra.yaml
+    && exec docker-entrypoint.sh cassandra -f"
+  environment: &cassandra-env
+    CASSANDRA_CLUSTER_NAME: bess-lab3
+    CASSANDRA_DC: dc1
+    CASSANDRA_RACK: rack1
+    CASSANDRA_ENDPOINT_SNITCH: GossipingPropertyFileSnitch
+    CASSANDRA_SEEDS: cass1
+    MAX_HEAP_SIZE: 1G
+    HEAP_NEWSIZE: 256M
+  healthcheck:
+    test: ["CMD-SHELL", "cqlsh -e 'SELECT now() FROM system.local' >/dev/null 2>&1"]
+    interval: 10s
+    timeout: 10s
+    retries: 40
+    start_period: 30s
+
+services:
+  cass1:
+    <<: *cassandra
+    container_name: cass1
+    hostname: cass1
+    ports:
+      - "9042:9042"
+
+  cass2:
+    <<: *cassandra
+    container_name: cass2
+    hostname: cass2
+    depends_on:
+      cass1:
+        condition: service_healthy
+
+  cass3:
+    <<: *cassandra
+    container_name: cass3
+    hostname: cass3
+    depends_on:
+      cass2:
+        condition: service_healthy
+
+  client:
+    build: ./docker
+    container_name: cass-client
+    command: sleep infinity
+    working_dir: /lab
+    volumes:
+      - ./:/lab
+    depends_on:
+      cass3:
+        condition: service_healthy

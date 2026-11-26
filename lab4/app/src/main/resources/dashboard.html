@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<title>BESS — частотне регулювання (ЛР4, варіант 10A)</title>
+<style>
+  body { font-family: -apple-system, Segoe UI, Roboto, sans-serif; margin: 16px; color: #1f2933; background: #f7f8fa; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  h2 { font-size: 15px; margin: 18px 0 6px; }
+  .muted { color: #6b7785; font-size: 12px; }
+  .row { display: flex; gap: 16px; flex-wrap: wrap; }
+  .card { background: #fff; border: 1px solid #e1e5ea; border-radius: 6px; padding: 10px 12px; }
+  .kpi { min-width: 150px; }
+  .kpi b { display: block; font-size: 22px; margin-top: 2px; }
+  table { border-collapse: collapse; font-size: 12px; width: 100%; }
+  th, td { border-bottom: 1px solid #edf0f3; padding: 3px 6px; text-align: right; white-space: nowrap; }
+  th:first-child, td:first-child { text-align: left; }
+  tr.sel { background: #e8f1fb; }
+  tr:hover { background: #f1f5f9; cursor: pointer; }
+  .bad { color: #b42318; font-weight: 600; }
+  .ok { color: #067647; }
+  svg { background: #fff; }
+  input, select, button { font-size: 12px; }
+</style>
+</head>
+<body>
+<h1>Системи накопичення енергії (BESS): виконання частотного регулювання</h1>
+<div class="muted">Kafka Streams (exactly_once_v2) → Kafka → sink (read_committed) → Cassandra → цей API.
+  Вікна tumbling 1 хв. Оновлення кожні 10 с.</div>
+
+<div style="margin:10px 0">
+  Період, хв: <input id="minutes" type="number" value="60" min="5" max="1440" style="width:60px">
+  До (ISO, порожньо = зараз): <input id="until" type="text" placeholder="2026-12-07T10:00:00Z" style="width:170px">
+  <button onclick="refresh()">Оновити</button>
+  <span id="status" class="muted"></span>
+</div>
+
+<div class="row" id="kpis"></div>
+
+<h2>Парк BESS (клік по рядку — графіки пристрою)</h2>
+<div class="card"><table id="fleet"></table></div>
+
+<div class="row">
+  <div class="card" style="flex:1; min-width:420px">
+    <h2 id="chartTitle">Точність регулювання, % (по хвилинах)</h2>
+    <svg id="accChart" width="100%" height="180" viewBox="0 0 600 180" preserveAspectRatio="none"></svg>
+    <h2>Потужність, кВт: факт (середня за хвилину), мін/макс</h2>
+    <svg id="powChart" width="100%" height="180" viewBox="0 0 600 180" preserveAspectRatio="none"></svg>
+  </div>
+  <div class="card" style="flex:1; min-width:420px">
+    <h2>Останні події зі сховища подій (bess_events_by_type)</h2>
+    <table id="events"></table>
+  </div>
+</div>
+
+<h2>Replay (Event Sourcing): стан SoH на момент часу</h2>
+<div class="card">
+  BESS: <input id="rbess" value="BESS_013" style="width:80px">
+  на момент (ISO): <input id="runtil" placeholder="порожньо = зараз" style="width:170px">
+  <button onclick="replay()">Відтворити зі журналу подій</button>
+  <pre id="replayOut" class="muted" style="white-space:pre-wrap"></pre>
+</div>
+
+<script>
+let selected = 'BESS_013';
+const fmt = (v, d = 1) => v === null || v === undefined || v === '' ? '—' : Number(v).toFixed(d);
+
+function params() {
+  const m = document.getElementById('minutes').value || 60;
+  const u = document.getElementById('until').value.trim();
+  return 'minutes=' + m + (u ? '&until=' + encodeURIComponent(u) : '');
+}
+
+async function getJson(url) {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(url + ': ' + r.status);
+  return r.json();
+}
+
+function kpi(title, value, cls) {
+  return `<div class="card kpi"><span class="muted">${title}</span><b class="${cls || ''}">${value}</b></div>`;
+}
+
+async function refresh() {
+  const st = document.getElementById('status');
+  try {
+    const fleet = await getJson('/api/fleet?' + params());
+    const withData = fleet.filter(d => d.windows > 0);
+    const fr = withData.filter(d => d.regulation_accuracy_pct != null);
+    const acc = fr.length ? fr.reduce((s, d) => s + d.regulation_accuracy_pct, 0) / fr.length : null;
+    const resp = withData.reduce((s, d) => s + d.responses, 0);
+    const respAvg = resp ? withData.reduce((s, d) => s + (d.avg_response_ms || 0) * d.responses, 0) / resp : null;
+    const fev = withData.reduce((s, d) => s + d.freq_events, 0);
+    const an = withData.reduce((s, d) => s + d.anomalies, 0);
+    const mwh = withData.reduce((s, d) => s + d.energy_throughput_mwh, 0);
+    document.getElementById('kpis').innerHTML =
+      kpi('Пристроїв з даними', withData.length + ' / ' + fleet.length) +
+      kpi('Точність регулювання (FR), %', fmt(acc, 2), acc !== null && acc < 90 ? 'bad' : 'ok') +
+      kpi('Середній час відгуку, мс', fmt(respAvg, 0)) +
+      kpi('Частотних подій', fev) +
+      kpi('Аномалій', an, an > 0 ? 'bad' : '') +
+      kpi('Енергообіг, МВт·год', fmt(mwh, 2));
+
+    let html = '<tr><th>BESS</th><th>вікон</th><th>точність %</th><th>відгуків</th><th>сер. відгук мс</th>' +
+      '<th>макс. відгук мс</th><th>част. подій</th><th>аномалій</th><th>МВт·год</th><th>SoH %</th><th>цикли (BMS)</th><th>останнє вікно</th></tr>';
+    for (const d of fleet) {
+      const accCls = d.regulation_accuracy_pct != null && d.regulation_accuracy_pct < 90 ? 'bad' : '';
+      const respCls = d.max_response_ms > 10000 ? 'bad' : '';
+      html += `<tr class="${d.bess_id === selected ? 'sel' : ''}" onclick="select('${d.bess_id}')">` +
+        `<td>${d.bess_id}</td><td>${d.windows}</td><td class="${accCls}">${fmt(d.regulation_accuracy_pct, 2)}</td>` +
+        `<td>${d.responses}</td><td>${fmt(d.avg_response_ms, 0)}</td><td class="${respCls}">${d.max_response_ms}</td>` +
+        `<td>${d.freq_events}</td><td class="${d.anomalies ? 'bad' : ''}">${d.anomalies}</td>` +
+        `<td>${fmt(d.energy_throughput_mwh, 3)}</td><td>${fmt(d.soh_pct, 3)}</td><td>${d.cycle_count ?? '—'}</td>` +
+        `<td>${d.last_window ? d.last_window.substring(11, 16) : '—'}</td></tr>`;
+    }
+    document.getElementById('fleet').innerHTML = html;
+    await drawDevice();
+    await drawEvents();
+    st.textContent = 'оновлено ' + new Date().toLocaleTimeString();
+  } catch (e) {
+    st.textContent = 'помилка: ' + e.message;
+  }
+}
+
+function select(id) { selected = id; document.getElementById('rbess').value = id; refresh(); }
+
+function line(points, w, h, min, max, color) {
+  if (points.length < 2) return '';
+  const xs = i => 30 + i * (w - 40) / (points.length - 1);
+  const ys = v => h - 20 - (v - min) / ((max - min) || 1) * (h - 35);
+  return `<polyline fill="none" stroke="${color}" stroke-width="1.5" points="${points.map((v, i) => xs(i) + ',' + ys(v)).join(' ')}"/>`;
+}
+
+function axes(w, h, min, max, labels) {
+  let s = `<text x="2" y="14" font-size="10" fill="#6b7785">${fmt(max, 0)}</text>` +
+          `<text x="2" y="${h - 22}" font-size="10" fill="#6b7785">${fmt(min, 0)}</text>`;
+  if (labels.length) {
+    s += `<text x="30" y="${h - 4}" font-size="10" fill="#6b7785">${labels[0]}</text>` +
+         `<text x="${w - 50}" y="${h - 4}" font-size="10" fill="#6b7785">${labels[labels.length - 1]}</text>`;
+  }
+  return s;
+}
+
+async function drawDevice() {
+  const rows = await getJson('/api/fr?bess_id=' + selected + '&' + params());
+  document.getElementById('chartTitle').textContent = 'Точність регулювання, % (по хвилинах) — ' + selected;
+  const labels = rows.map(r => r.window_start.substring(11, 16));
+  const acc = rows.filter(r => r.regulation_accuracy_pct != null).map(r => r.regulation_accuracy_pct);
+  document.getElementById('accChart').innerHTML = acc.length
+    ? axes(600, 180, Math.min(...acc), 100, labels) + line(acc, 600, 180, Math.min(...acc), 100, '#2563eb')
+    : '<text x="20" y="90" font-size="12" fill="#6b7785">пристрій не в режимі frequency_regulation або немає даних</text>';
+  const avg = rows.map(r => r.avg_power_kw || 0), mn = rows.map(r => r.min_power_kw), mx = rows.map(r => r.max_power_kw);
+  const lo = Math.min(...mn, 0), hi = Math.max(...mx, 0);
+  document.getElementById('powChart').innerHTML = rows.length
+    ? axes(600, 180, lo, hi, labels) + line(mx, 600, 180, lo, hi, '#d1d5db') + line(mn, 600, 180, lo, hi, '#d1d5db') +
+      line(avg, 600, 180, lo, hi, '#059669')
+    : '';
+}
+
+async function drawEvents() {
+  const ev = await getJson('/api/events?limit=40&' + params());
+  let html = '<tr><th>час</th><th>BESS</th><th>тип</th><th>правило / серйозність</th><th>значення</th></tr>';
+  for (const e of ev) {
+    const cls = e.severity === 'critical' ? 'bad' : '';
+    html += `<tr><td>${e.event_ts.substring(11, 19)}</td><td>${e.bess_id}</td><td>${e.event_type}</td>` +
+      `<td class="${cls}">${e.rule || ''} ${e.severity || ''}</td><td>${fmt(e.value, 2)}</td></tr>`;
+  }
+  document.getElementById('events').innerHTML = html;
+}
+
+async function replay() {
+  const id = document.getElementById('rbess').value.trim();
+  const u = document.getElementById('runtil').value.trim();
+  const r = await getJson('/api/replay?bess_id=' + id + (u ? '&until=' + encodeURIComponent(u) : ''));
+  document.getElementById('replayOut').textContent = JSON.stringify(r, null, 2);
+}
+
+refresh();
+setInterval(refresh, 10000);
+</script>
+</body>
+</html>

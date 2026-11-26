@@ -1,0 +1,113 @@
+name: bess-lab4
+
+x-app: &app
+  build: ./app
+  image: bess-lab4-app:latest
+  environment: &app-env
+    KAFKA_BOOTSTRAP: kafka:19092
+    CASSANDRA_CONTACT_POINTS: cassandra:9042
+    CASSANDRA_DC: dc1
+    CASSANDRA_KEYSPACE: bess_stream
+
+services:
+  kafka:
+    image: apache/kafka:3.9.1
+    container_name: bess4-kafka
+    hostname: kafka
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:19092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:19092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_OFFSETS_TOPIC_NUM_PARTITIONS: 10
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_TRANSACTION_STATE_LOG_NUM_PARTITIONS: 10
+      KAFKA_DEFAULT_REPLICATION_FACTOR: 1
+      KAFKA_MIN_INSYNC_REPLICAS: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_HEAP_OPTS: "-Xms1G -Xmx1G"
+      CLUSTER_ID: "bess-lab4-cluster-01"
+    mem_limit: 1536m
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:19092 >/dev/null 2>&1"]
+      interval: 5s
+      timeout: 10s
+      retries: 30
+
+  cassandra:
+    image: cassandra:4.1
+    container_name: bess4-cassandra
+    hostname: cassandra
+    environment:
+      CASSANDRA_CLUSTER_NAME: bess-lab4
+      CASSANDRA_DC: dc1
+      CASSANDRA_RACK: rack1
+      CASSANDRA_ENDPOINT_SNITCH: GossipingPropertyFileSnitch
+      MAX_HEAP_SIZE: 1G
+      HEAP_NEWSIZE: 256M
+    volumes:
+      - ./cql:/schema:ro
+    mem_limit: 2560m
+    healthcheck:
+      test: ["CMD-SHELL", "cqlsh -e 'SELECT now() FROM system.local' >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      retries: 40
+      start_period: 30s
+
+  streams:
+    <<: *app
+    container_name: bess4-streams
+    command: ["/app/run.sh", "ua.lab4.bess.StreamsApp"]
+    environment:
+      <<: *app-env
+      APP_ID: ${APP_ID:-bess-app-default}
+      PROCESSING_GUARANTEE: ${PROCESSING_GUARANTEE:-exactly_once_v2}
+      COMMIT_INTERVAL_MS: ${COMMIT_INTERVAL_MS:-}
+      GROUP_INSTANCE_ID: bess-streams-1
+      JAVA_OPTS: "-Xmx384m"
+    mem_limit: 768m
+    depends_on:
+      kafka:
+        condition: service_healthy
+
+  sink:
+    <<: *app
+    container_name: bess4-sink
+    command: ["/app/run.sh", "ua.lab4.bess.CassandraSinkApp"]
+    environment:
+      <<: *app-env
+      SINK_GROUP: ${SINK_GROUP:-bess-cassandra-sink}
+      API_PORT: "8080"
+      JAVA_OPTS: "-Xmx256m"
+    ports:
+      - "8080:8080"
+    mem_limit: 512m
+    depends_on:
+      kafka:
+        condition: service_healthy
+      cassandra:
+        condition: service_healthy
+
+  tools:
+    <<: *app
+    container_name: bess4-tools
+    command: ["sleep", "infinity"]
+    environment:
+      <<: *app-env
+      RESULTS_DIR: /lab/results
+      JAVA_OPTS: "-Xmx384m"
+    volumes:
+      - ./results:/lab/results
+    mem_limit: 768m
+    depends_on:
+      kafka:
+        condition: service_healthy

@@ -1,0 +1,89 @@
+lowercaseOutputName: true
+lowercaseOutputLabelNames: true
+includeObjectNames:
+  - "org.apache.cassandra.metrics:type=ClientRequest,*"
+  - "org.apache.cassandra.metrics:type=Table,keyspace=bess_stream,*"
+  - "org.apache.cassandra.metrics:type=Compaction,*"
+  - "org.apache.cassandra.metrics:type=Storage,*"
+  - "org.apache.cassandra.metrics:type=DroppedMessage,*"
+  - "org.apache.cassandra.metrics:type=ThreadPools,path=request,*"
+rules:
+  - pattern: 'org.apache.cassandra.metrics<type=ClientRequest, scope=(Read|Write|RangeSlice|CASRead|CASWrite), name=Latency><>(50|95|99|999)thPercentile'
+    name: cassandra_clientrequest_latency_ms
+    type: GAUGE
+    valueFactor: 0.001
+    labels:
+      operation: "$1"
+      percentile: "p$2"
+  - pattern: 'org.apache.cassandra.metrics<type=ClientRequest, scope=(Read|Write|RangeSlice|CASRead|CASWrite), name=Latency><>Count'
+    name: cassandra_clientrequest_requests_total
+    type: COUNTER
+    labels:
+      operation: "$1"
+  - pattern: 'org.apache.cassandra.metrics<type=ClientRequest, scope=(Read|Write|RangeSlice|CASRead|CASWrite), name=TotalLatency><>Count'
+    name: cassandra_clientrequest_totallatency_ms_total
+    type: COUNTER
+    valueFactor: 0.001
+    labels:
+      operation: "$1"
+  - pattern: 'org.apache.cassandra.metrics<type=ClientRequest, scope=(Read|Write|RangeSlice), name=(Timeouts|Unavailables|Failures)><>Count'
+    name: cassandra_clientrequest_$2_total
+    type: COUNTER
+    labels:
+      operation: "$1"
+
+  - pattern: 'org.apache.cassandra.metrics<type=Table, keyspace=(\w+), scope=(\w+), name=(Read|Write)Latency><>(50|95|99)thPercentile'
+    name: cassandra_table_$3latency
+    type: GAUGE
+    valueFactor: 0.001
+    labels:
+      keyspace: "$1"
+      table: "$2"
+      percentile: "p$4"
+  - pattern: 'org.apache.cassandra.metrics<type=Table, keyspace=(\w+), scope=(\w+), name=(Read|Write)Latency><>Count'
+    name: cassandra_table_$3_requests_total
+    type: COUNTER
+    labels:
+      keyspace: "$1"
+      table: "$2"
+  - pattern: 'org.apache.cassandra.metrics<type=Table, keyspace=(\w+), scope=(\w+), name=(LiveSSTableCount|PendingCompactions|EstimatedPartitionCount)><>Value'
+    name: cassandra_table_$3
+    type: GAUGE
+    labels:
+      keyspace: "$1"
+      table: "$2"
+  - pattern: 'org.apache.cassandra.metrics<type=Table, keyspace=(\w+), scope=(\w+), name=LiveDiskSpaceUsed><>Count'
+    name: cassandra_table_livediskspaceused_bytes
+    type: GAUGE
+    labels:
+      keyspace: "$1"
+      table: "$2"
+
+  - pattern: 'org.apache.cassandra.metrics<type=Compaction, name=(PendingTasks|CompletedTasks)><>Value'
+    name: cassandra_compaction_$1
+    type: GAUGE
+  - pattern: 'org.apache.cassandra.metrics<type=Compaction, name=BytesCompacted><>Count'
+    name: cassandra_compaction_bytescompacted_total
+    type: COUNTER
+  - pattern: 'org.apache.cassandra.metrics<type=Storage, name=Load><>Count'
+    name: cassandra_storage_load
+    type: GAUGE
+    help: "Cassandra: data on disk of this node, bytes"
+  - pattern: 'org.apache.cassandra.metrics<type=Storage, name=(Exceptions|TotalHints)><>Count'
+    name: cassandra_storage_$1_total
+    type: COUNTER
+  - pattern: 'org.apache.cassandra.metrics<type=DroppedMessage, scope=(\w+), name=Dropped><>Count'
+    name: cassandra_droppedmessage_dropped_total
+    type: COUNTER
+    labels:
+      message_type: "$1"
+  - pattern: 'org.apache.cassandra.metrics<type=ThreadPools, path=request, scope=(\w+), name=(PendingTasks|ActiveTasks)><>Value'
+    name: cassandra_threadpools_$2
+    type: GAUGE
+    labels:
+      pool: "$1"
+  - pattern: 'org.apache.cassandra.metrics<type=ThreadPools, path=request, scope=(\w+), name=CurrentlyBlockedTasks><>Count'
+    name: cassandra_threadpools_currentlyblockedtasks_total
+    type: COUNTER
+    labels:
+      pool: "$1"

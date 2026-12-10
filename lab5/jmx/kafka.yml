@@ -1,0 +1,78 @@
+lowercaseOutputName: true
+lowercaseOutputLabelNames: true
+includeObjectNames:
+  - "kafka.server:type=BrokerTopicMetrics,*"
+  - "kafka.server:type=ReplicaManager,*"
+  - "kafka.controller:type=KafkaController,*"
+  - "kafka.network:type=RequestMetrics,name=TotalTimeMs,*"
+  - "kafka.network:type=RequestMetrics,name=RequestsPerSec,*"
+  - "kafka.server:type=KafkaRequestHandlerPool,name=RequestHandlerAvgIdlePercent"
+  - "kafka.network:type=SocketServer,name=NetworkProcessorAvgIdlePercent"
+  - "kafka.coordinator.transaction:type=TransactionMarkerChannelManager,*"
+  - "kafka.server:type=transaction-coordinator-metrics"
+  - "kafka.coordinator.group:type=GroupMetadataManager,*"
+  - "kafka.log:type=Log,name=Size,*"
+  - "kafka.server:type=raft-metrics"
+rules:
+  - pattern: 'kafka.server<type=BrokerTopicMetrics, name=(MessagesInPerSec|BytesInPerSec|BytesOutPerSec|TotalProduceRequestsPerSec|TotalFetchRequestsPerSec|FailedProduceRequestsPerSec|FailedFetchRequestsPerSec), topic=(.+)><>Count'
+    name: kafka_server_brokertopicmetrics_$1_total
+    type: COUNTER
+    labels:
+      topic: "$2"
+
+  - pattern: 'kafka.server<type=ReplicaManager, name=(UnderReplicatedPartitions|UnderMinIsrPartitionCount|OfflineReplicaCount|PartitionCount|LeaderCount)><>Value'
+    name: kafka_server_replicamanager_$1
+    type: GAUGE
+  - pattern: 'kafka.server<type=ReplicaManager, name=(IsrShrinksPerSec|IsrExpandsPerSec)><>Count'
+    name: kafka_server_replicamanager_$1_total
+    type: COUNTER
+
+  - pattern: 'kafka.controller<type=KafkaController, name=(ActiveControllerCount|OfflinePartitionsCount|GlobalTopicCount|GlobalPartitionCount|PreferredReplicaImbalanceCount|ActiveBrokerCount|FencedBrokerCount)><>Value'
+    name: kafka_controller_kafkacontroller_$1
+    type: GAUGE
+  - pattern: 'kafka.server<type=raft-metrics><>commit-latency-(avg|max)'
+    name: kafka_server_raft_commit_latency_$1_ms
+    type: GAUGE
+
+  - pattern: 'kafka.network<type=RequestMetrics, name=TotalTimeMs, request=(Produce|FetchConsumer|FetchFollower|Fetch|Metadata|OffsetCommit|OffsetFetch|JoinGroup|SyncGroup|Heartbeat|InitProducerId|AddPartitionsToTxn|AddOffsetsToTxn|TxnOffsetCommit|EndTxn|WriteTxnMarkers)><>(50|99|999)thPercentile'
+    name: kafka_network_requestmetrics_totaltimems
+    type: GAUGE
+    labels:
+      request: "$1"
+      percentile: "p$2"
+  - pattern: 'kafka.network<type=RequestMetrics, name=TotalTimeMs, request=(Produce|FetchConsumer|FetchFollower|Fetch|Metadata|OffsetCommit|OffsetFetch|JoinGroup|SyncGroup|Heartbeat|InitProducerId|AddPartitionsToTxn|AddOffsetsToTxn|TxnOffsetCommit|EndTxn|WriteTxnMarkers)><>Mean'
+    name: kafka_network_requestmetrics_totaltimems_mean
+    type: GAUGE
+    labels:
+      request: "$1"
+  - pattern: 'kafka.network<type=RequestMetrics, name=RequestsPerSec, request=(\w+), version=(\d+)><>Count'
+    name: kafka_network_requestmetrics_requests_total
+    type: COUNTER
+    labels:
+      request: "$1"
+      version: "$2"
+
+  - pattern: 'kafka.server<type=KafkaRequestHandlerPool, name=RequestHandlerAvgIdlePercent><>OneMinuteRate'
+    name: kafka_server_kafkarequesthandlerpool_requesthandleravgidlepercent
+    type: GAUGE
+  - pattern: 'kafka.network<type=SocketServer, name=NetworkProcessorAvgIdlePercent><>Value'
+    name: kafka_network_socketserver_networkprocessoravgidlepercent
+    type: GAUGE
+
+  - pattern: 'kafka.coordinator.transaction<type=TransactionMarkerChannelManager, name=(UnknownDestinationQueueSize|LogAppendRetryQueueSize)><>Value'
+    name: kafka_coordinator_transaction_$1
+    type: GAUGE
+  - pattern: 'kafka.server<type=transaction-coordinator-metrics><>partition-load-time-(avg|max)'
+    name: kafka_server_transaction_coordinator_partition_load_time_$1_ms
+    type: GAUGE
+
+  - pattern: 'kafka.coordinator.group<type=GroupMetadataManager, name=(NumGroups|NumOffsets|NumGroupsStable|NumGroupsEmpty|NumGroupsPreparingRebalance|NumGroupsCompletingRebalance|NumGroupsDead)><>Value'
+    name: kafka_coordinator_group_groupmetadatamanager_$1
+    type: GAUGE
+
+  - pattern: 'kafka.log<type=Log, name=Size, topic=(.+), partition=(\d+)><>Value'
+    name: kafka_log_log_size_bytes
+    type: GAUGE
+    labels:
+      topic: "$1"
+      partition: "$2"

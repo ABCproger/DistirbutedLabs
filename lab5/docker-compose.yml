@@ -1,0 +1,84 @@
+name: bess-lab5
+
+services:
+  bess-exporter:
+    build: ./exporter
+    image: bess-lab5-exporter:latest
+    container_name: bess5-exporter
+    environment:
+      SEED: "42"
+      STATIONS: "20"
+      FCR_PRICE_EUR_PER_MW_H: "15"
+      AUTO_EVENTS: "1"
+      UTC_OFFSET_HOURS: "2"
+      KAFKA_BOOTSTRAP: "kafka:19092"
+      KAFKA_TOPIC: "bess5-telemetry"
+    ports:
+      - "8000:8000"
+    mem_limit: 192m
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  kafka-exporter:
+    image: danielqsj/kafka-exporter:v1.8.0
+    container_name: bess5-kafka-exporter
+    command:
+      - --kafka.server=kafka:19092
+      - --web.listen-address=:9308
+      - --group.filter=.*
+      - --topic.filter=^[^_].*
+    mem_limit: 96m
+    restart: unless-stopped
+
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    container_name: bess5-prometheus
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=7d
+      - --web.enable-lifecycle
+    volumes:
+      - ./prometheus:/etc/prometheus:ro
+      - prometheus-data:/prometheus
+    ports:
+      - "9090:9090"
+    mem_limit: 512m
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:12.1.1
+    container_name: bess5-grafana
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/bess-frequency-regulation.json
+      GF_DASHBOARDS_MIN_REFRESH_INTERVAL: 1s
+      GF_UNIFIED_ALERTING_MIN_INTERVAL: 10s
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    ports:
+      - "3000:3000"
+    mem_limit: 384m
+    restart: unless-stopped
+    depends_on:
+      - prometheus
+
+volumes:
+  prometheus-data:
+  grafana-data:
+
+networks:
+  default:
+    name: bess-lab4_default
+    external: true

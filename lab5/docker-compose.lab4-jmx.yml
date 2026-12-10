@@ -1,0 +1,16 @@
+services:
+  kafka:
+    entrypoint:
+      - sh
+      - -c
+      - export KAFKA_OPTS="-javaagent:/jmx/jmx_prometheus_javaagent.jar=7071:/jmx/kafka.yml"; exec /etc/kafka/docker/run
+    volumes:
+      - ../lab5/jmx:/jmx:ro
+
+  cassandra:
+    entrypoint:
+      - sh
+      - -c
+      - export JVM_EXTRA_OPTS="-javaagent:/jmx/jmx_prometheus_javaagent.jar=7070:/jmx/cassandra.yml"; exec docker-entrypoint.sh cassandra -f
+    volumes:
+      - ../lab5/jmx:/jmx:ro

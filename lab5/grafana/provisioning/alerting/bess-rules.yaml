@@ -1,0 +1,348 @@
+apiVersion: 1
+groups:
+  - orgId: 1
+    name: "bess-frequency-regulation"
+    folder: "BESS Lab5 Alerts"
+    interval: "10s"
+    rules:
+      - uid: "bess-freq-deviation"
+        title: "BESS: відхилення частоти > ±0,1 Гц (10 с)"
+        condition: "C"
+        data:
+          - refId: "A"
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: "prometheus"
+            model:
+              refId: "A"
+              datasource:
+                type: "prometheus"
+                uid: "prometheus"
+              expr: "abs(avg(bess_grid_frequency_hz) - 50)"
+              instant: true
+              range: false
+              intervalMs: 1000
+              maxDataPoints: 43200
+          - refId: "B"
+            datasourceUid: "__expr__"
+            model:
+              refId: "B"
+              type: "reduce"
+              datasource:
+                type: "__expr__"
+                uid: "__expr__"
+              expression: "A"
+              reducer: "last"
+              settings:
+                mode: ""
+          - refId: "C"
+            datasourceUid: "__expr__"
+            model:
+              refId: "C"
+              type: "threshold"
+              datasource:
+                type: "__expr__"
+                uid: "__expr__"
+              expression: "B"
+              conditions:
+                - evaluator:
+                    type: "gt"
+                    params:
+                      - 0.1
+                  operator:
+                    type: "and"
+                  query:
+                    params:
+                      - "C"
+                  reducer:
+                    type: "last"
+                    params: []
+                  type: "query"
+        noDataState: "OK"
+        execErrState: "Error"
+        for: "10s"
+        isPaused: false
+        annotations:
+          summary: "Відхилення частоти мережі понад ±0,1 Гц"
+          description: "|f − 50| = {{ humanize $values.B.Value }} Гц протягом щонайменше 10 с."
+          __dashboardUid__: "bess-fr"
+          __panelId__: "2"
+        labels:
+          severity: "critical"
+          system: "bess"
+          source: "grafana"
+      - uid: "bess-slow-response"
+        title: "BESS: повільний відгук > 100 мс"
+        condition: "C"
+        data:
+          - refId: "A"
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: "prometheus"
+            model:
+              refId: "A"
+              datasource:
+                type: "prometheus"
+                uid: "prometheus"
+              expr: "histogram_quantile(0.95, sum by (station, le) (rate(bess_response_time_ms_bucket[1m]))) > 0"
+              instant: true
+              range: false
+              intervalMs: 1000
+              maxDataPoints: 43200
+          - refId: "B"
+            datasourceUid: "__expr__"
+            model:
+              refId: "B"
+              type: "reduce"
+              datasource:
+                type: "__expr__"
+                uid: "__expr__"
+              expression: "A"
+              reducer: "last"
+              settings:
+                mode: ""
+          - refId: "C"
+            datasourceUid: "__expr__"
+            model:
+              refId: "C"
+              type: "threshold"
+              datasource:
+                type: "__expr__"
+                uid: "__expr__"
+              expression: "B"
+              conditions:
+                - evaluator:
+                    type: "gt"
+                    params:
+                      - 100
+                  operator:
+                    type: "and"
+                  query:
+                    params:
+                      - "C"
+                  reducer:
+                    type: "last"
+                    params: []
+                  type: "query"
+        noDataState: "OK"
+        execErrState: "Error"
+        for: "30s"
+        isPaused: false
+        annotations:
+          summary: "Повільний відгук BESS (p95 > 100 мс)"
+          description: "Станція {{ $labels.station }}: p95 часу відгуку за 1 хв — {{ humanize $values.B.Value }} мс."
+          __dashboardUid__: "bess-fr"
+          __panelId__: "11"
+        labels:
+          severity: "warning"
+          system: "bess"
+          source: "grafana"
+      - uid: "bess-soc-not-optimal"
+        title: "BESS: SOC не оптимальний (< 40 % або > 85 %)"
+        condition: "C"
+        data:
+          - refId: "A"
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: "prometheus"
+            model:
+              refId: "A"
+              datasource:
+                type: "prometheus"
+                uid: "prometheus"
+              expr: "bess_soc_percent and on (station) bess_mode{mode=\"frequency_regulation\"} == 1"
+              instant: true
+              range: false
+              intervalMs: 1000
+              maxDataPoints: 43200
+          - refId: "B"
+            datasourceUid: "__expr__"
+            model:
+              refId: "B"
+              type: "reduce"
+              datasource:
+                type: "__expr__"
+                uid: "__expr__"
+              expression: "A"
+              reducer: "last"
+              settings:
+                mode: ""
+          - refId: "C"
+            datasourceUid: "__expr__"
+            model:
+              refId: "C"
+              type: "threshold"
+              datasource:
+                type: "__expr__"
+                uid: "__expr__"
+              expression: "B"
+              conditions:
+                - evaluator:
+                    type: "outside_range"
+                    params:
+                      - 40
+                      - 85
+                  operator:
+                    type: "and"
+                  query:
+                    params:
+                      - "C"
+                  reducer:
+                    type: "last"
+                    params: []
+                  type: "query"
+        noDataState: "OK"
+        execErrState: "Error"
+        for: "1m"
+        isPaused: false
+        annotations:
+          summary: "SOC поза діапазоном 40–85 %"
+          description: "Станція {{ $labels.station }} (режим регулювання частоти): SOC {{ humanize $values.B.Value }} %."
+          __dashboardUid__: "bess-fr"
+          __panelId__: "21"
+        labels:
+          severity: "warning"
+          system: "bess"
+          source: "grafana"
+      - uid: "bess-regulation-ineffective"
+        title: "BESS: регулювання неефективне (score < 0,75)"
+        condition: "C"
+        data:
+          - refId: "A"
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: "prometheus"
+            model:
+              refId: "A"
+              datasource:
+                type: "prometheus"
+                uid: "prometheus"
+              expr: "bess_performance_score and on (station) bess_mode{mode=\"frequency_regulation\"} == 1"
+              instant: true
+              range: false
+              intervalMs: 1000
+              maxDataPoints: 43200
+          - refId: "B"
+            datasourceUid: "__expr__"
+            model:
+              refId: "B"
+              type: "reduce"
+              datasource:
+                type: "__expr__"
+                uid: "__expr__"
+              expression: "A"
+              reducer: "last"
+              settings:
+                mode: ""
+          - refId: "C"
+            datasourceUid: "__expr__"
+            model:
+              refId: "C"
+              type: "threshold"
+              datasource:
+                type: "__expr__"
+                uid: "__expr__"
+              expression: "B"
+              conditions:
+                - evaluator:
+                    type: "lt"
+                    params:
+                      - 0.75
+                  operator:
+                    type: "and"
+                  query:
+                    params:
+                      - "C"
+                  reducer:
+                    type: "last"
+                    params: []
+                  type: "query"
+        noDataState: "OK"
+        execErrState: "Error"
+        for: "1m"
+        isPaused: false
+        annotations:
+          summary: "Performance score нижче 0,75"
+          description: "Станція {{ $labels.station }}: performance score {{ humanize $values.B.Value }} протягом 1 хв."
+          __dashboardUid__: "bess-fr"
+          __panelId__: "16"
+        labels:
+          severity: "critical"
+          system: "bess"
+          source: "grafana"
+  - orgId: 1
+    name: "infrastructure"
+    folder: "BESS Lab5 Alerts"
+    interval: "10s"
+    rules:
+      - uid: "kafka-consumer-lag"
+        title: "Kafka: consumer lag > 1000 (1 хв)"
+        condition: "C"
+        data:
+          - refId: "A"
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: "prometheus"
+            model:
+              refId: "A"
+              datasource:
+                type: "prometheus"
+                uid: "prometheus"
+              expr: "sum by (consumergroup) (kafka_consumergroup_lag)"
+              instant: true
+              range: false
+              intervalMs: 1000
+              maxDataPoints: 43200
+          - refId: "B"
+            datasourceUid: "__expr__"
+            model:
+              refId: "B"
+              type: "reduce"
+              datasource:
+                type: "__expr__"
+                uid: "__expr__"
+              expression: "A"
+              reducer: "last"
+              settings:
+                mode: ""
+          - refId: "C"
+            datasourceUid: "__expr__"
+            model:
+              refId: "C"
+              type: "threshold"
+              datasource:
+                type: "__expr__"
+                uid: "__expr__"
+              expression: "B"
+              conditions:
+                - evaluator:
+                    type: "gt"
+                    params:
+                      - 1000
+                  operator:
+                    type: "and"
+                  query:
+                    params:
+                      - "C"
+                  reducer:
+                    type: "last"
+                    params: []
+                  type: "query"
+        noDataState: "OK"
+        execErrState: "Error"
+        for: "1m"
+        isPaused: false
+        annotations:
+          summary: "Великий consumer lag"
+          description: "Група {{ $labels.consumergroup }} відстає на {{ humanize $values.B.Value }} повідомлень."
+          __dashboardUid__: "bess-infra"
+          __panelId__: "11"
+        labels:
+          severity: "warning"
+          system: "kafka"
+          source: "grafana"

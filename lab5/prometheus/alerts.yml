@@ -1,0 +1,137 @@
+groups:
+  - name: bess_frequency_regulation
+    interval: 2s
+    rules:
+      - alert: BessFrequencyDeviation
+        expr: |
+          avg by (job) (bess_grid_frequency_hz) > 50.1
+          or
+          avg by (job) (bess_grid_frequency_hz) < 49.9
+        for: 10s
+        labels:
+          severity: critical
+          system: bess
+          subvariant: A
+        annotations:
+          summary: "Відхилення частоти мережі понад ±0,1 Гц"
+          description: "Частота мережі {{ $value | printf \"%.3f\" }} Гц уже щонайменше 10 с виходить за межі 49,9–50,1 Гц. Станції в режимі frequency_regulation мають видавати (f < 50) або поглинати (f > 50) регулювальну потужність."
+
+      - alert: BessSlowResponse
+        expr: |
+          histogram_quantile(0.95, sum by (station, le) (rate(bess_response_time_ms_bucket[30s]))) > 100
+        for: 30s
+        labels:
+          severity: warning
+          system: bess
+          subvariant: A
+        annotations:
+          summary: "Повільний відгук BESS (> 100 мс)"
+          description: "Станція {{ $labels.station }}: 95-й процентиль часу відгуку за 30 с становить {{ $value | printf \"%.0f\" }} мс (норма ≤ 100 мс)."
+
+      - alert: BessSocNotOptimal
+        expr: |
+          (bess_soc_percent < 40 or bess_soc_percent > 85)
+          and on (station) bess_mode{mode="frequency_regulation"} == 1
+        for: 1m
+        labels:
+          severity: warning
+          system: bess
+          subvariant: A
+        annotations:
+          summary: "SOC поза оптимальним діапазоном 40–85 %"
+          description: "Станція {{ $labels.station }} у режимі регулювання частоти має SOC {{ $value | printf \"%.1f\" }} %. Поза діапазоном 40–85 % BMS обмежує потужність в одному з напрямків, і станція не може гарантувати симетричний резерв."
+
+      - alert: BessRegulationIneffective
+        expr: |
+          bess_performance_score < 0.75
+          and on (station) bess_mode{mode="frequency_regulation"} == 1
+        for: 1m
+        labels:
+          severity: critical
+          system: bess
+          subvariant: A
+        annotations:
+          summary: "Регулювання частоти неефективне (performance score < 0,75)"
+          description: "Станція {{ $labels.station }}: performance score {{ $value | printf \"%.2f\" }} протягом 1 хв (поріг 0,75; нижче 0,4 — дискваліфікація, оплати немає). Перевірте точність відпрацювання уставки та час відгуку."
+
+      - alert: BessExporterDown
+        expr: up{job="bess-exporter"} == 0
+        for: 30s
+        labels:
+          severity: critical
+          system: monitoring
+        annotations:
+          summary: "Експортер BESS не відповідає"
+          description: "Prometheus не може зібрати метрики з {{ $labels.instance }} понад 30 с — дані 20 станцій не надходять."
+
+  - name: bess_infrastructure
+    rules:
+      - alert: KafkaBrokerDown
+        expr: up{job="kafka-jmx"} == 0
+        for: 30s
+        labels:
+          severity: critical
+          system: kafka
+        annotations:
+          summary: "Kafka-брокер недоступний"
+          description: "JMX-експортер брокера {{ $labels.instance }} не відповідає понад 30 с (брокер зупинений або перевантажений)."
+
+      - alert: CassandraNodeDown
+        expr: up{job="cassandra-jmx"} == 0
+        for: 30s
+        labels:
+          severity: critical
+          system: cassandra
+        annotations:
+          summary: "Вузол Cassandra недоступний"
+          description: "JMX-експортер вузла {{ $labels.instance }} не відповідає понад 30 с."
+
+      - alert: KafkaUnderReplicatedPartitions
+        expr: sum by (instance) (kafka_server_replicamanager_underreplicatedpartitions) > 0
+        for: 1m
+        labels:
+          severity: warning
+          system: kafka
+        annotations:
+          summary: "Є недорепліковані партиції Kafka"
+          description: "{{ $value }} партицій мають менше синхронних реплік, ніж налаштовано (на одному брокері з RF=1 має бути 0)."
+
+      - alert: KafkaNoActiveController
+        expr: sum(kafka_controller_kafkacontroller_activecontrollercount) != 1
+        for: 30s
+        labels:
+          severity: critical
+          system: kafka
+        annotations:
+          summary: "У кластері Kafka немає рівно одного активного контролера"
+          description: "Сума ActiveControllerCount = {{ $value }} (очікується 1)."
+
+      - alert: KafkaConsumerLagHigh
+        expr: sum by (consumergroup) (kafka_consumergroup_lag) > 1000
+        for: 1m
+        labels:
+          severity: warning
+          system: kafka
+        annotations:
+          summary: "Великий consumer lag у Kafka"
+          description: "Група {{ $labels.consumergroup }} відстає на {{ $value }} повідомлень понад 1 хв — дашборди й аналітика працюють із запізненням."
+
+      - alert: CassandraHighReadLatency
+        expr: max by (instance) (cassandra_clientrequest_latency_ms{operation="Read", percentile="p99"}) > 50
+        for: 2m
+        labels:
+          severity: warning
+          system: cassandra
+        annotations:
+          summary: "Висока затримка читання Cassandra"
+          description: "p99 затримки читання на координаторі {{ $labels.instance }} — {{ $value | printf \"%.1f\" }} мс (поріг 50 мс) понад 2 хв."
+
+      - alert: CassandraPendingCompactions
+        expr: max by (instance) (cassandra_compaction_pendingtasks) > 20
+        for: 5m
+        labels:
+          severity: warning
+          system: cassandra
+        annotations:
+          summary: "Черга компакцій Cassandra зростає"
+          description: "{{ $value }} компакцій у черзі понад 5 хв — диск не встигає, зростатиме затримка читання."
